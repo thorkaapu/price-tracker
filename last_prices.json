@@ -1,10 +1,7 @@
-
-[
-  {
-    "name": "NETPLAY Grey Chinos - Size 32",
-    "url": "https://www.ajio.com/netplay-men-ultimate-tapered-fit-flat-front-chinos/p/443097191_ltgrey",
-    "site": "ajio",
-    "size": "32"
+{
+  "https://www.ajio.com/netplay-men-ultimate-tapered-fit-flat-front-chinos/p/443097191_ltgrey": {
+    "name": "NETPLAY Men Ultimate Tapered Fit Chinos (Lt-Grey)",
+    "fail_count": 1,
+    "last_checked": "2026-12-03T04:58:17.317046+00:00"
   }
-]
-
+}
