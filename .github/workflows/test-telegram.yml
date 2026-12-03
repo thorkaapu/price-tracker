@@ -1,0 +1,21 @@
+name: Test Telegram
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send a test message to Telegram
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "PROBLEM: secret TELEGRAM_BOT_TOKEN is missing"; exit 1; fi
+          if [ -z "$CHAT" ]; then echo "PROBLEM: secret TELEGRAM_CHAT_ID is missing"; exit 1; fi
+          curl -sS --fail-with-body "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" \
+            --data-urlencode "text=✅ Test message from GitHub. Your Telegram bot is connected."
+          echo
+          echo "Message sent. Check Telegram."
