@@ -2,12 +2,17 @@ name: Track prices
 
 on:
   schedule:
-    # Runs every 30 minutes, all day and night. Times are in UTC.
-    - cron: "*/30 * * * *"
+    # Every 30 minutes, at :07 and :37 (GitHub is less busy than at :00 and :30).
+    - cron: "7,37 * * * *"
   workflow_dispatch: {}
 
 permissions:
   contents: write
+
+# Never run two checks at the same time
+concurrency:
+  group: track-prices
+  cancel-in-progress: false
 
 jobs:
   check-prices:
