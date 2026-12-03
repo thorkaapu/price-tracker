@@ -79,7 +79,62 @@ def send_telegram_message(text):
         print(f"Failed to send Telegram message: {e}")
 
 
-def check_stock(page, url):
+BAD_SIZE_CLASS = re.compile(
+    r"out-?of-?stock|disabled|unavailable|sold-?out|no-?stock|strike|cross",
+    re.I,
+)
+
+
+def check_size_stock(page, size, price):
+    """
+    Click one size (for example "32") and see if the page then says
+    OUT OF STOCK or shows an Add to Bag button.
+    Returns (status, reason, price)
+    """
+    loc = page.locator(
+        "xpath=//*[contains(normalize-space(text()),'Select Size')]"
+        f"/following::*[normalize-space(text())='{size}'][1]"
+    )
+    if loc.count() == 0:
+        loc = page.get_by_text(str(size), exact=True)
+    if loc.count() == 0:
+        return "unknown", f"size {size} not found on page", price
+
+    el = loc.first
+    try:
+        info = el.evaluate(
+            "e => [e.className && e.className.toString ? e.className.toString() : '',"
+            " e.parentElement && e.parentElement.className ? e.parentElement.className.toString() : '',"
+            " e.getAttribute('aria-disabled') || '', e.disabled ? 'disabled' : ''].join(' | ')"
+        )
+    except Exception:
+        info = ""
+    print(f"  Size {size} element info: {info}")
+
+    if BAD_SIZE_CLASS.search(info):
+        return "out_of_stock", f"size {size} is marked unavailable", price
+
+    try:
+        el.click(timeout=5000)
+    except Exception as e:
+        print(f"  Could not click size {size}: {e}")
+    page.wait_for_timeout(2500)
+
+    try:
+        body2 = page.inner_text("body").lower()
+    except Exception:
+        return "unknown", "could not read page after choosing size", price
+
+    for phrase in OUT_OF_STOCK_PHRASES:
+        if phrase in body2:
+            return "out_of_stock", f"size {size}: page says '{phrase}'", price
+    if "add to bag" in body2 or "add to cart" in body2:
+        return "in_stock", f"size {size}: Add to Bag button found", price
+    return "unknown", f"size {size}: no clear stock signal", price
+
+
+
+def check_stock(page, url, size=None):
     """
     Returns (status, reason, price)
     status is one of: "in_stock", "out_of_stock", "unknown"
@@ -108,6 +163,10 @@ def check_stock(page, url):
     m = re.search(r"₹\s?([\d,]{3,})", body)
     if m:
         price = m.group(1)
+
+    # If a size was asked for, check only that size
+    if size:
+        return check_size_stock(page, size, price)
 
     # 1) Structured data says so
     for script in page.query_selector_all('script[type="application/ld+json"]'):
@@ -156,7 +215,7 @@ def main():
             last_status = prev.get("status")  # "in_stock" / "out_of_stock" / None
 
             try:
-                status, reason, price = check_stock(page, url)
+                status, reason, price = check_stock(page, url, product.get("size"))
             except Exception as e:
                 status, reason, price = "unknown", f"error loading page: {e}", None
 
@@ -177,8 +236,9 @@ def main():
             # Back in stock? (was out of stock, or this is the very first check and it's in stock)
             if status == "in_stock" and last_status != "in_stock":
                 price_text = f"\nPrice: ₹{price}" if price else ""
+                size_text = f"\nSize: {product['size']}" if product.get("size") else ""
                 send_telegram_message(
-                    f"✅ Back in stock!\n\n{name}{price_text}\n\n{url}"
+                    f"✅ Back in stock!\n\n{name}{size_text}{price_text}\n\n{url}"
                 )
                 print("  Back in stock, alert sent.")
 
