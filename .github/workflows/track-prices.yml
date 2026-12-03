@@ -4,7 +4,7 @@ on:
   schedule:
     # Runs every 30 minutes, all day and night. Times are in UTC.
     - cron: "*/30 * * * *"
-  workflow_dispatch: {}   # lets you also trigger it manually from the Actions tab
+  workflow_dispatch: {}
 
 permissions:
   contents: write
