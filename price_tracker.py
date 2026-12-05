@@ -140,7 +140,19 @@ def check_stock(page, url, size=None):
     status is one of: "in_stock", "out_of_stock", "unknown"
     """
     page.goto(url, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(5000)  # let the JavaScript page finish loading
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except Exception:
+        pass
+    # Ajio draws the page with JavaScript: wait up to 30s for the product to appear
+    for _ in range(15):
+        try:
+            txt = page.inner_text("body").lower()
+        except Exception:
+            txt = ""
+        if len(txt) >= 300 and ("select size" in txt or "add to bag" in txt or "out of stock" in txt):
+            break
+        page.wait_for_timeout(2000)
 
     title = ""
     try:
@@ -156,6 +168,8 @@ def check_stock(page, url, size=None):
 
     # Blocked or empty page
     if len(body) < 300 or "access denied" in body or "captcha" in body:
+        snippet = " ".join(body.split())[:300]
+        print(f"  PAGE TEXT SEEN ({len(body)} characters): {snippet}")
         return "unknown", "page looks blocked or empty", None
 
     # Price (just for the message)
@@ -201,7 +215,12 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context(user_agent=USER_AGENT, locale="en-IN")
+        context = browser.new_context(
+            user_agent=USER_AGENT,
+            locale="en-IN",
+            timezone_id="Asia/Kolkata",
+            viewport={"width": 1366, "height": 768},
+        )
         page = context.new_page()
 
         for product in products:
