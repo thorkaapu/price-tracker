@@ -79,6 +79,32 @@ def send_telegram_message(text):
         print(f"Failed to send Telegram message: {e}")
 
 
+def find_prices(body):
+    """
+    Read the rupee amounts shown in the buying area (everything above
+    'Select Size'). Ajio shows the printed price and often a lower
+    'Get it for' offer price. Returns a list of whole-rupee numbers.
+    """
+    cut = body.find("select size")
+    head = body[:cut] if cut > 0 else body[:3000]
+    amounts = []
+    for a in re.findall(r"₹\s?([\d,]+)", head):
+        try:
+            amounts.append(int(a.replace(",", "")))
+        except ValueError:
+            pass
+    return [a for a in amounts if 50 <= a <= 200000]
+
+
+def lowest_price(body):
+    prices = find_prices(body)
+    if prices:
+        print(f"  Prices seen above size selector: {prices} -> using lowest")
+        return min(prices)
+    print("  No price found on page")
+    return None
+
+
 BAD_SIZE_CLASS = re.compile(
     r"out-?of-?stock|disabled|unavailable|sold-?out|no-?stock|strike|cross",
     re.I,
@@ -125,6 +151,7 @@ def check_size_stock(page, size, price):
     except Exception:
         return "unknown", "could not read page after choosing size", price
 
+    price = lowest_price(body2) or price
     for phrase in OUT_OF_STOCK_PHRASES:
         if phrase in body2:
             return "out_of_stock", f"size {size}: page says '{phrase}'", price
@@ -173,10 +200,7 @@ def check_stock(page, url, size=None):
         return "unknown", "page looks blocked or empty", None
 
     # Price (just for the message)
-    price = None
-    m = re.search(r"₹\s?([\d,]{3,})", body)
-    if m:
-        price = m.group(1)
+    price = lowest_price(body)
 
     # If a size was asked for, check only that size
     if size:
@@ -252,10 +276,26 @@ def main():
                 time.sleep(random.uniform(3, 6))
                 continue
 
-            # Back in stock? (was out of stock, or this is the very first check and it's in stock)
-            if status == "in_stock" and last_status != "in_stock":
+            size_text = f"\nSize: {product['size']}" if product.get("size") else ""
+            target = product.get("target_price")
+            alerted = prev.get("target_alerted", False)
+
+            if target is not None:
+                # Alert only when: in stock AND price is at or below the limit
+                if status == "in_stock" and price is None:
+                    print("  In stock, but could not read the price - no alert this time.")
+                else:
+                    match = status == "in_stock" and price is not None and price <= target
+                    if match and not alerted:
+                        send_telegram_message(
+                            f"🎯 In stock and under your limit!\n\n{name}{size_text}\n"
+                            f"Price: ₹{price} (your limit: ₹{target})\n\n{url}"
+                        )
+                        print("  In stock and under limit, alert sent.")
+                    alerted = match
+            elif status == "in_stock" and last_status != "in_stock":
+                # No price limit: just tell me when it is back in stock
                 price_text = f"\nPrice: ₹{price}" if price else ""
-                size_text = f"\nSize: {product['size']}" if product.get("size") else ""
                 send_telegram_message(
                     f"✅ Back in stock!\n\n{name}{size_text}{price_text}\n\n{url}"
                 )
@@ -264,6 +304,8 @@ def main():
             state[key] = {
                 "name": name,
                 "status": status,
+                "price": price,
+                "target_alerted": alerted,
                 "fail_count": 0,
                 "last_checked": datetime.now(timezone.utc).isoformat(),
             }
